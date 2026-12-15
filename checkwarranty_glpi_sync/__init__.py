@@ -171,7 +171,7 @@ class GlpiClient:
             "App-Token": self.app_token,
             "Accept": "application/json",
             "Content-Type": "application/json",
-            "User-Agent": "CheckWarranty-GLPI-Sync/1.0",
+            "User-Agent": "CheckWarranty-GLPI-Sync/1.1.0",
         }
         if self.session_token:
             headers["Session-Token"] = self.session_token
@@ -339,7 +339,7 @@ class CheckWarrantyClient:
             "X-API-Key": api_key,
             "Accept": "application/json",
             "Content-Type": "application/json",
-            "User-Agent": "CheckWarranty-GLPI-Sync/1.0",
+            "User-Agent": "CheckWarranty-GLPI-Sync/1.1.0",
         }
 
     def _request(self, method: str, path: str, data: Optional[Dict[str, Any]] = None, extra_headers: Optional[Dict[str, str]] = None) -> Any:

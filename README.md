@@ -175,7 +175,7 @@ To schedule a weekly cron job on your GLPI server:
 
 MIT &copy; CheckWarranty Team
 
-## Installable CLI (1.0.1)
+## Installable CLI (1.1.0)
 
 Build and install locally with `python -m pip install .`, or install the wheel
 from a GitHub release. PyPI publication is pending account/publisher setup.
