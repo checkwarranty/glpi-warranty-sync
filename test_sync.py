@@ -4,10 +4,13 @@ Unit tests for GLPI ITAM sync script.
 Tests brand detection, duration calculation, date formatting, API mapping, and dry-run execution.
 """
 
+import io
+import json
 import unittest
 from unittest.mock import MagicMock, patch
 import os
 import sys
+import urllib.error
 from datetime import date, timedelta
 import argparse
 
@@ -29,18 +32,22 @@ class TestGlpiSync(unittest.TestCase):
     def test_detect_brand_by_manufacturer(self):
         self.assertEqual(detect_brand("XYZ1234", manufacturer_name="Dell Inc."), "dell")
         self.assertEqual(detect_brand("XYZ1234", manufacturer_name="Hewlett-Packard"), "hp")
+        self.assertEqual(detect_brand("XYZ1234", manufacturer_name="HPE"), "hpe")
+        self.assertEqual(detect_brand("XYZ1234", manufacturer_name="Hewlett Packard Enterprise"), "hpe")
         self.assertEqual(detect_brand("XYZ1234", manufacturer_name="Lenovo"), "lenovo")
         self.assertEqual(detect_brand("XYZ1234", manufacturer_name="Apple"), "apple")
 
     def test_detect_brand_by_model(self):
         self.assertEqual(detect_brand("XYZ1234", model_name="Latitude 5520"), "dell")
         self.assertEqual(detect_brand("XYZ1234", model_name="EliteBook 840 G8"), "hp")
+        self.assertEqual(detect_brand("XYZ1234", model_name="ProLiant DL380 Gen10"), "hpe")
         self.assertEqual(detect_brand("XYZ1234", model_name="ThinkPad T14 Gen 2"), "lenovo")
         self.assertEqual(detect_brand("XYZ1234", model_name="MacBook Pro 14"), "apple")
 
     def test_detect_brand_by_serial(self):
         self.assertEqual(detect_brand("8HG76F2"), "dell")
         self.assertEqual(detect_brand("PF4A1234"), "lenovo")
+        self.assertEqual(detect_brand("2M2952039S"), "hpe")
         self.assertEqual(detect_brand("5CG1234567"), "hp")
         self.assertEqual(detect_brand("C02G12345678"), "apple")
         self.assertIsNone(detect_brand("UNKNOWN_SERIAL_123"))
@@ -180,6 +187,59 @@ class TestGlpiSync(unittest.TestCase):
         mock_kill.assert_called_once()
         mock_lookup.assert_called_once_with("8HG76F2", "dell")
         mock_upsert.assert_not_called()
+
+    def test_http_422_and_batch_candidate_products(self):
+        client = CheckWarrantyClient("https://checkwarranty.info/api/v1", "cw_test_key")
+        body_422 = json.dumps({
+            "status": 422,
+            "error": "REQUIRES_PRODUCT_NUMBER",
+            "candidateProducts": [
+                {"productNumber": "P16927-S01", "productName": "HPE ML30 Gen10"},
+                {"productNumber": "639829-005", "productName": "HP DL380G7"},
+            ],
+        }).encode("utf-8")
+        err_422 = urllib.error.HTTPError(
+            "https://checkwarranty.info/api/v1/devices/lookup", 422, "Unprocessable Entity", {}, io.BytesIO(body_422)
+        )
+        with patch("urllib.request.build_opener") as mock_opener:
+            mock_opener.return_value.open.side_effect = err_422
+            res = client.lookup_device("2M211100RR", "hpe")
+        self.assertEqual(res["status"], "requires_product_number")
+        self.assertEqual(len(res["candidateProducts"]), 2)
+
+        batch_payload = {
+            "status": "completed",
+            "items": [{"status": "failed", "candidateProducts": [{"productNumber": "P06782-S01", "productName": "HPE ML30 Gen10"}]}],
+        }
+        with patch.object(client, "_request", return_value=batch_payload), patch("time.sleep"):
+            res_batch = client._poll_batch_result("batch-3", max_retries=1)
+        self.assertEqual(res_batch["status"], "requires_product_number")
+        self.assertEqual(res_batch["candidateProducts"][0]["productNumber"], "P06782-S01")
+
+    @patch.dict(os.environ, {"GLPI_URL": "https://glpi.local", "GLPI_APP_TOKEN": "app", "GLPI_USER_TOKEN": "usr", "CHECKWARRANTY_API_KEY": "cw_test_key"})
+    @patch.object(CheckWarrantyClient, "lookup_device")
+    @patch.object(GlpiClient, "kill_session")
+    @patch.object(GlpiClient, "get_computer_infocom", return_value=None)
+    @patch.object(GlpiClient, "get_computers")
+    @patch.object(GlpiClient, "init_session", return_value=True)
+    def test_run_sync_forwards_product_number_as_pn(self, _mock_init, mock_get_computers, _mock_infocom, _mock_kill, mock_lookup):
+        mock_get_computers.return_value = [
+            {
+                "id": 77,
+                "name": "HPE-SRV-01",
+                "serial": "2M2952039S",
+                "manufacturers_id": "Hewlett Packard Enterprise",
+                "computermodels_id": "ProLiant ML30 Gen10",
+                "product_number": "P06782-S01",
+            }
+        ]
+        mock_lookup.return_value = {"status": "requires_product_number", "candidateProducts": [{"productNumber": "P06782-S01", "productName": "HPE ML30 Gen10"}]}
+        args = argparse.Namespace(
+            dry_run=True, limit=10, force=False, recheck_days=0,
+            brand=None, sync_specs=True, verbose=False, plan=False, state_file=None,
+        )
+        run_sync(args)
+        mock_lookup.assert_called_once_with("2M2952039S", "hpe", pn="P06782-S01")
 
 
 if __name__ == "__main__":

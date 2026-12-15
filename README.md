@@ -17,7 +17,7 @@ Automate computer and workstation warranty tracking in [GLPI](https://glpi-proje
 GLPI is the dominant open-source IT asset management and service desk solution in Europe (France, Germany, UK, and public sector organizations). While GLPI tracks thousands of computers and laptops, warranty expiration dates and purchase dates often stay blank or are entered manually from paper invoices.
 
 **`checkwarranty-glpi-sync`** automatically:
-1. Queries GLPI for Computer assets (Dell, Lenovo, HP, Apple).
+1. Queries GLPI for Computer assets (Dell, Lenovo, HP, HPE, Apple).
 2. Looks up live OEM warranty coverage and factory hardware specifications (CPU, RAM, SSD) using CheckWarranty's B2B REST API.
 3. Automatically creates or updates GLPI **`Infocom`** financial & warranty records:
    - **`warranty_date`**: Confirmed warranty start, only with an exact native month interval.
@@ -31,6 +31,7 @@ This integration connects to [CheckWarranty.info](https://checkwarranty.info) vi
 - [Dell Service Tag & Warranty Lookup](https://checkwarranty.info/dell-service-tag-lookup) (includes As-Built BOM specs & ship date)
 - [Lenovo Serial Number Warranty Status](https://checkwarranty.info/lenovo-warranty-status) (ThinkPad, ThinkCentre, IdeaPad)
 - [HP Serial Number & Warranty Check](https://checkwarranty.info/hp-warranty-check) (desktops, laptops, printers & Care Pack)
+- [HPE ProLiant Server Warranty Check](https://checkwarranty.info/hpe-warranty-check) (ProLiant servers, Apollo, Synergy & Aruba)
 - [Apple Coverage & Warranty Check](https://checkwarranty.info/apple-warranty-check) (Mac, iPhone, iPad)
 - [Bulk Warranty Scanner for CSV / Excel](https://checkwarranty.info/bulk-warranty-check) (audit up to 500 devices at once)
 - [CheckWarranty REST API & ITAM Docs](https://checkwarranty.info/docs/api)
@@ -131,7 +132,7 @@ python sync.py
 | `--limit` | `50` | Maximum number of computers to fetch and inspect. |
 | `--force` | `False` | Update warranty even if an active date is already set in Infocom. |
 | `--recheck-days` | `0` | Re-query devices whose warranty expires within N days (or is expired). |
-| `--brand` | `auto` | Override brand auto-detection (`dell`, `hp`, `lenovo`, `apple`). |
+| `--brand` | `auto` | Override brand auto-detection (`dell`, `hp`, `hpe`, `lenovo`, `apple`). |
 | `--sync-specs` | `True` | Include factory hardware specs (CPU, RAM, Disk) in `warranty_info`. |
 | `--verbose` | `False` | Enable debug logs for troubleshooting. |
 
@@ -143,6 +144,7 @@ To prevent unnecessary API credit consumption:
 * **Existing Infocom Protection:** The connector reads an exact expiry marker or derives expiration from the native warranty start and calendar duration before applying the recheck threshold.
 * **Smart Renewal Buffer (`--recheck-days`):** Set `--recheck-days 30` in monthly cron jobs to only refresh records nearing expiration.
 * **Idempotency Keys:** Each lookup uses one idempotency key. New scheduled invocations create new keys; this is not a cross-run scan cache.
+* **Product Number (`pn`) & `REQUIRES_PRODUCT_NUMBER`:** If a computer payload includes `product_number`, the connector passes it as `pn` on HP/HPE lookups. If the API returns HTTP `422 REQUIRES_PRODUCT_NUMBER` with `candidateProducts`, the connector logs the candidate `productNumber` and `productName` pairs and counts it under `Requires PN` in the run summary.
 
 ---
 
